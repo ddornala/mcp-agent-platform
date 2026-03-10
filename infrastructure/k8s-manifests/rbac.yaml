@@ -1,0 +1,98 @@
+# ==============================================================================
+# MCP Agent Platform - RBAC Configuration
+# ==============================================================================
+# Provides least-privilege RBAC for MCP platform services:
+#   - ServiceAccount: identity for platform pods
+#   - Role: scoped permissions within the mcp-platform namespace
+#   - RoleBinding: binds the role to the service account
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Service Account
+# ------------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-platform-sa
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/name: mcp-platform
+    app.kubernetes.io/part-of: mcp-agent-platform
+    app.kubernetes.io/managed-by: kubectl
+automountServiceAccountToken: true
+---
+# ------------------------------------------------------------------------------
+# Role - Namespace-scoped permissions
+# ------------------------------------------------------------------------------
+# Grants the minimum permissions needed for MCP platform services to:
+#   - Read and manage pods (for agent orchestration and health checks)
+#   - Read and manage services (for service discovery)
+#   - Read and manage configmaps (for dynamic configuration)
+#   - Read and manage secrets (for credential access)
+#   - Read deployments and statefulsets (for status monitoring)
+# ------------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mcp-platform-role
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/name: mcp-platform
+    app.kubernetes.io/part-of: mcp-agent-platform
+    app.kubernetes.io/managed-by: kubectl
+rules:
+  # Pod management - agents need to inspect and manage workloads
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/status"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Service discovery and management
+  - apiGroups: [""]
+    resources: ["services", "endpoints"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Configuration management
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Secret access (read-only for credentials, write for rotation)
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Events - for observability and audit trail
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch", "create"]
+
+  # Deployment and StatefulSet status (read-only for monitoring)
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+
+  # Job management - for remediation engine batch jobs
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+# ------------------------------------------------------------------------------
+# RoleBinding - Binds role to service account
+# ------------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mcp-platform-rolebinding
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/name: mcp-platform
+    app.kubernetes.io/part-of: mcp-agent-platform
+    app.kubernetes.io/managed-by: kubectl
+subjects:
+  - kind: ServiceAccount
+    name: mcp-platform-sa
+    namespace: mcp-platform
+roleRef:
+  kind: Role
+  name: mcp-platform-role
+  apiGroup: rbac.authorization.k8s.io

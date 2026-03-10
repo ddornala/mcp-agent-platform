@@ -1,0 +1,51 @@
+# ==============================================================================
+# MCP Agent Platform - Limit Range
+# ==============================================================================
+# Defines default and maximum resource limits for individual containers within
+# the mcp-platform namespace. Ensures that:
+#   - Every container gets default resource requests/limits (even if not specified)
+#   - No single container can consume excessive resources
+#   - PVCs are bounded to reasonable sizes
+# ==============================================================================
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: mcp-platform-limits
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/name: mcp-platform
+    app.kubernetes.io/part-of: mcp-agent-platform
+    app.kubernetes.io/managed-by: kubectl
+spec:
+  limits:
+    # Per-container defaults and maximums
+    - type: Container
+      # Default limits applied when a container spec omits resource limits
+      default:
+        cpu: 500m
+        memory: 512Mi
+      # Default requests applied when a container spec omits resource requests
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      # Maximum resources any single container can request
+      max:
+        cpu: "4"
+        memory: 4Gi
+      # Minimum resources any container must request
+      min:
+        cpu: 50m
+        memory: 64Mi
+
+    # Per-pod limits
+    - type: Pod
+      max:
+        cpu: "8"
+        memory: 8Gi
+
+    # PVC size limits
+    - type: PersistentVolumeClaim
+      max:
+        storage: 50Gi
+      min:
+        storage: 1Gi

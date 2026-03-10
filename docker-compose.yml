@@ -1,0 +1,184 @@
+version: "3.9"
+
+services:
+  # ---------------------------------------------------------------------------
+  # Infrastructure Dependencies
+  # ---------------------------------------------------------------------------
+  redpanda:
+    image: redpandadata/redpanda:v24.1.1
+    command: redpanda start --mode dev-container --smp 1
+    ports:
+      - "9092:9092"
+      - "9644:9644"
+    volumes:
+      - redpanda-data:/var/redpanda/data
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    ports:
+      - "16686:16686"
+      - "14268:14268"
+      - "4317:4317"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+
+  # ---------------------------------------------------------------------------
+  # Platform Core
+  # ---------------------------------------------------------------------------
+  event-bus:
+    build: ./platform-core/event-bus
+    ports:
+      - "4222:4222"
+      - "8080:8080"
+    environment:
+      NATS_EMBEDDED: "true"
+      NATS_PORT: "4222"
+      HTTP_BRIDGE_ADDR: ":8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/v1/events/health"]
+      interval: 10s
+      retries: 5
+
+  knowledge-graph:
+    build: ./platform-core/knowledge-graph
+    ports:
+      - "8084:8084"
+    environment:
+      KNOWLEDGE_GRAPH_ADDR: ":8084"
+      KNOWLEDGE_GRAPH_SEED: "true"
+    depends_on:
+      - event-bus
+
+  policy-engine:
+    build: ./platform-core/policy-engine
+    ports:
+      - "8091:8091"
+    environment:
+      POLICY_ENGINE_ADDR: ":8091"
+      OPA_POLICY_DIR: "/policies"
+    depends_on:
+      - event-bus
+
+  # ---------------------------------------------------------------------------
+  # AI & Telemetry (Python)
+  # ---------------------------------------------------------------------------
+  ai-engine:
+    build: ./ai-engine
+    ports:
+      - "8090:8090"
+    environment:
+      LLM_PROVIDER: anthropic
+      MOCK_LLM: "true"
+      NATS_HTTP_URL: http://event-bus:8080
+      HOST: "0.0.0.0"
+      PORT: "8090"
+    depends_on:
+      - event-bus
+
+  telemetry-ingestion:
+    build: ./telemetry-ingestion
+    ports:
+      - "8092:8092"
+    environment:
+      NATS_HTTP_URL: http://event-bus:8080
+      KAFKA_BROKERS: redpanda:9092
+      MOCK_MODE: "true"
+      HOST: "0.0.0.0"
+      PORT: "8092"
+    depends_on:
+      - event-bus
+      - redpanda
+
+  remediation-engine:
+    build: ./devops-automation/remediation-engine
+    ports:
+      - "8093:8093"
+    environment:
+      NATS_HTTP_URL: http://event-bus:8080
+      POLICY_ENGINE_URL: http://policy-engine:8091
+      ARGOCD_CONTROLLER_URL: http://argocd-controller:8094
+      DRY_RUN_MODE: "true"
+      HOST: "0.0.0.0"
+      PORT: "8093"
+    depends_on:
+      - event-bus
+      - policy-engine
+
+  # ---------------------------------------------------------------------------
+  # MCP Agents
+  # ---------------------------------------------------------------------------
+  infra-agent:
+    build: ./mcp-agents/infra-agent
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_CLOUD: "true"
+    depends_on:
+      - event-bus
+
+  cost-agent:
+    build: ./mcp-agents/cost-agent
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_CLOUD: "true"
+    depends_on:
+      - event-bus
+
+  security-agent:
+    build: ./mcp-agents/security-agent
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_CLOUD: "true"
+    depends_on:
+      - event-bus
+
+  deployment-agent:
+    build: ./mcp-agents/deployment-agent
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_CLOUD: "true"
+    depends_on:
+      - event-bus
+
+  # ---------------------------------------------------------------------------
+  # DevOps Controllers
+  # ---------------------------------------------------------------------------
+  terraform-controller:
+    build: ./devops-automation/terraform-controller
+    ports:
+      - "8095:8095"
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_MODE: "true"
+    depends_on:
+      - event-bus
+
+  argocd-controller:
+    build: ./devops-automation/argocd-controller
+    ports:
+      - "8094:8094"
+    environment:
+      EVENT_BUS_ADDR: event-bus:4222
+      MOCK_MODE: "true"
+    depends_on:
+      - event-bus
+
+volumes:
+  redpanda-data:
+  grafana-data:

@@ -1,0 +1,199 @@
+name: Docker Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/mcp-platform
+
+jobs:
+  detect-changes:
+    name: Detect Changed Services
+    runs-on: ubuntu-latest
+    outputs:
+      event-bus: ${{ steps.changes.outputs.event-bus }}
+      knowledge-graph: ${{ steps.changes.outputs.knowledge-graph }}
+      policy-engine: ${{ steps.changes.outputs.policy-engine }}
+      infra-agent: ${{ steps.changes.outputs.infra-agent }}
+      cost-agent: ${{ steps.changes.outputs.cost-agent }}
+      security-agent: ${{ steps.changes.outputs.security-agent }}
+      deployment-agent: ${{ steps.changes.outputs.deployment-agent }}
+      ai-engine: ${{ steps.changes.outputs.ai-engine }}
+      telemetry-ingestion: ${{ steps.changes.outputs.telemetry-ingestion }}
+      remediation-engine: ${{ steps.changes.outputs.remediation-engine }}
+      terraform-controller: ${{ steps.changes.outputs.terraform-controller }}
+      argocd-controller: ${{ steps.changes.outputs.argocd-controller }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            event-bus:
+              - 'platform-core/event-bus/**'
+            knowledge-graph:
+              - 'platform-core/knowledge-graph/**'
+            policy-engine:
+              - 'platform-core/policy-engine/**'
+            infra-agent:
+              - 'mcp-agents/infra-agent/**'
+              - 'platform-core/agent-framework/**'
+            cost-agent:
+              - 'mcp-agents/cost-agent/**'
+              - 'platform-core/agent-framework/**'
+            security-agent:
+              - 'mcp-agents/security-agent/**'
+              - 'platform-core/agent-framework/**'
+            deployment-agent:
+              - 'mcp-agents/deployment-agent/**'
+              - 'platform-core/agent-framework/**'
+            ai-engine:
+              - 'ai-engine/**'
+            telemetry-ingestion:
+              - 'telemetry-ingestion/**'
+            remediation-engine:
+              - 'devops-automation/remediation-engine/**'
+            terraform-controller:
+              - 'devops-automation/terraform-controller/**'
+            argocd-controller:
+              - 'devops-automation/argocd-controller/**'
+
+  build-go-services:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: event-bus
+            context: platform-core/event-bus
+            changed: ${{ needs.detect-changes.outputs.event-bus }}
+          - service: knowledge-graph
+            context: platform-core/knowledge-graph
+            changed: ${{ needs.detect-changes.outputs.knowledge-graph }}
+          - service: policy-engine
+            context: platform-core/policy-engine
+            changed: ${{ needs.detect-changes.outputs.policy-engine }}
+          - service: infra-agent
+            context: mcp-agents/infra-agent
+            changed: ${{ needs.detect-changes.outputs.infra-agent }}
+          - service: cost-agent
+            context: mcp-agents/cost-agent
+            changed: ${{ needs.detect-changes.outputs.cost-agent }}
+          - service: security-agent
+            context: mcp-agents/security-agent
+            changed: ${{ needs.detect-changes.outputs.security-agent }}
+          - service: deployment-agent
+            context: mcp-agents/deployment-agent
+            changed: ${{ needs.detect-changes.outputs.deployment-agent }}
+          - service: terraform-controller
+            context: devops-automation/terraform-controller
+            changed: ${{ needs.detect-changes.outputs.terraform-controller }}
+          - service: argocd-controller
+            context: devops-automation/argocd-controller
+            changed: ${{ needs.detect-changes.outputs.argocd-controller }}
+    if: github.event_name == 'push' || needs.detect-changes.outputs[matrix.service] == 'true'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to container registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service }}
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+  build-python-services:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: ai-engine
+            context: ai-engine
+            changed: ${{ needs.detect-changes.outputs.ai-engine }}
+          - service: telemetry-ingestion
+            context: telemetry-ingestion
+            changed: ${{ needs.detect-changes.outputs.telemetry-ingestion }}
+          - service: remediation-engine
+            context: devops-automation/remediation-engine
+            changed: ${{ needs.detect-changes.outputs.remediation-engine }}
+    if: github.event_name == 'push' || needs.detect-changes.outputs[matrix.service] == 'true'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to container registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service }}
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64

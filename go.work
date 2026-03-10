@@ -1,0 +1,18 @@
+go 1.22
+
+use (
+	./platform-core/event-bus
+	./platform-core/agent-framework
+	./platform-core/knowledge-graph
+	./platform-core/policy-engine
+	./mcp-agents/infra-agent
+	./mcp-agents/cost-agent
+	./mcp-agents/security-agent
+	./mcp-agents/deployment-agent
+	./cloud-adapters/common
+	./cloud-adapters/azure-adapter
+	./cloud-adapters/aws-adapter
+	./cloud-adapters/gcp-adapter
+	./devops-automation/terraform-controller
+	./devops-automation/argocd-controller
+)

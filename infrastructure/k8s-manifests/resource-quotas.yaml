@@ -1,0 +1,32 @@
+# ==============================================================================
+# MCP Agent Platform - Resource Quotas
+# ==============================================================================
+# Enforces aggregate resource consumption limits for the mcp-platform namespace.
+# Prevents any single namespace from consuming excessive cluster resources.
+# ==============================================================================
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: mcp-platform-quota
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/part-of: mcp-agent-platform
+spec:
+  hard:
+    # Compute resource limits
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+
+    # Object count limits
+    pods: "50"
+    services: "20"
+    configmaps: "30"
+    secrets: "20"
+    persistentvolumeclaims: "10"
+    replicationcontrollers: "20"
+
+    # Prevent LoadBalancer service sprawl
+    services.loadbalancers: "3"
+    services.nodeports: "5"

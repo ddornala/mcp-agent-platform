@@ -1,0 +1,274 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-lint:
+    name: Go Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Lint event-bus
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: platform-core/event-bus
+
+      - name: Lint agent-framework
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: platform-core/agent-framework
+          skip-cache: true
+
+      - name: Lint knowledge-graph
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: platform-core/knowledge-graph
+          skip-cache: true
+
+      - name: Lint policy-engine
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: platform-core/policy-engine
+          skip-cache: true
+
+      - name: Lint MCP agents
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: mcp-agents
+          skip-cache: true
+
+      - name: Lint cloud adapters
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: cloud-adapters
+          skip-cache: true
+
+      - name: Lint devops automation (Go)
+        uses: golangci/golangci-lint-action@v6
+        with:
+          working-directory: devops-automation/terraform-controller
+          skip-cache: true
+
+  go-test:
+    name: Go Test
+    runs-on: ubuntu-latest
+    needs: go-lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Run Go tests
+        run: |
+          GO_DIRS=(
+            "platform-core/event-bus"
+            "platform-core/agent-framework"
+            "platform-core/knowledge-graph"
+            "platform-core/policy-engine"
+            "mcp-agents/infra-agent"
+            "mcp-agents/cost-agent"
+            "mcp-agents/security-agent"
+            "mcp-agents/deployment-agent"
+            "cloud-adapters/common"
+            "devops-automation/terraform-controller"
+            "devops-automation/argocd-controller"
+          )
+
+          FAILED=0
+          for dir in "${GO_DIRS[@]}"; do
+            echo "========================================="
+            echo "Testing ${dir}..."
+            echo "========================================="
+            if [ -d "${dir}" ]; then
+              pushd "${dir}" > /dev/null
+              if ! go test -race -coverprofile=coverage.out -v ./...; then
+                FAILED=1
+              fi
+              popd > /dev/null
+            else
+              echo "WARNING: Directory ${dir} not found, skipping."
+            fi
+          done
+
+          if [ "${FAILED}" -eq 1 ]; then
+            echo "One or more test suites failed."
+            exit 1
+          fi
+
+      - name: Upload Go coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: go-coverage
+          path: '**/coverage.out'
+          retention-days: 7
+
+  python-lint:
+    name: Python Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install linting tools
+        run: pip install ruff mypy
+
+      - name: Lint AI Engine
+        run: |
+          cd ai-engine
+          pip install -r requirements.txt
+          ruff check .
+          ruff format --check .
+          mypy app/ --ignore-missing-imports || true
+
+      - name: Lint Telemetry Ingestion
+        run: |
+          cd telemetry-ingestion
+          pip install -r requirements.txt
+          ruff check .
+          ruff format --check .
+
+      - name: Lint Remediation Engine
+        run: |
+          cd devops-automation/remediation-engine
+          pip install -r requirements.txt
+          ruff check .
+          ruff format --check .
+
+  python-test:
+    name: Python Test
+    runs-on: ubuntu-latest
+    needs: python-lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install test tools
+        run: pip install pytest pytest-cov pytest-asyncio httpx
+
+      - name: Test AI Engine
+        run: |
+          cd ai-engine
+          pip install -r requirements.txt
+          pytest tests/ -v --cov=app --cov-report=xml:coverage.xml
+
+      - name: Test Telemetry Ingestion
+        run: |
+          cd telemetry-ingestion
+          pip install -r requirements.txt
+          pytest tests/ -v --cov=app --cov-report=xml:coverage.xml
+
+      - name: Test Remediation Engine
+        run: |
+          cd devops-automation/remediation-engine
+          pip install -r requirements.txt
+          pytest tests/ -v --cov=app --cov-report=xml:coverage.xml
+
+      - name: Upload Python coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-coverage
+          path: '**/coverage.xml'
+          retention-days: 7
+
+  integration-test:
+    name: Integration Test
+    runs-on: ubuntu-latest
+    needs: [go-test, python-test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start platform with docker-compose
+        run: |
+          cp .env.example .env 2>/dev/null || true
+          echo "ENABLE_MOCK_MODE=true" >> .env
+          docker compose up -d --build --wait
+        timeout-minutes: 10
+
+      - name: Wait for services to be healthy
+        run: |
+          echo "Waiting for services to start..."
+          sleep 15
+
+          SERVICES=(
+            "http://localhost:8080/health"
+            "http://localhost:8090/health"
+            "http://localhost:8091/health"
+          )
+
+          for svc in "${SERVICES[@]}"; do
+            echo "Checking ${svc}..."
+            for i in $(seq 1 30); do
+              if curl -sf "${svc}" > /dev/null 2>&1; then
+                echo "  OK"
+                break
+              fi
+              if [ "${i}" -eq 30 ]; then
+                echo "  FAILED: ${svc} not healthy after 30 attempts"
+                docker compose logs
+                exit 1
+              fi
+              sleep 2
+            done
+          done
+
+      - name: Run smoke tests
+        run: |
+          echo "Publishing test event..."
+          curl -sf -X POST http://localhost:8080/publish \
+            -H "Content-Type: application/json" \
+            -d '{"topic":"mcp.system.health","data":{"source":"ci","status":"ok"}}'
+
+          echo "Checking AI Engine API docs..."
+          curl -sf http://localhost:8090/docs > /dev/null
+
+          echo "Sending mock telemetry..."
+          curl -sf -X POST http://localhost:8091/api/v1/metrics \
+            -H "Content-Type: application/json" \
+            -d '{"metric":"cpu_usage","value":45.0,"source":"ci-test","timestamp":"2024-01-01T00:00:00Z"}'
+
+          echo "All smoke tests passed."
+
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          docker compose logs > docker-compose-logs.txt
+          docker compose ps
+
+      - name: Upload logs on failure
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: docker-compose-logs
+          path: docker-compose-logs.txt
+          retention-days: 3
+
+      - name: Stop platform
+        if: always()
+        run: docker compose down -v

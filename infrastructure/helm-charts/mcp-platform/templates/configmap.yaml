@@ -1,0 +1,38 @@
+{{/*
+==============================================================================
+Platform ConfigMap - Shared Configuration
+==============================================================================
+Central configuration shared across all MCP platform services and agents.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mcp-platform.fullname" . }}-config
+  labels:
+    {{- include "mcp-platform.labels" . | nindent 4 }}
+data:
+  # Platform-wide settings
+  PLATFORM_NAME: "mcp-agent-platform"
+  PLATFORM_VERSION: {{ .Chart.AppVersion | quote }}
+  ENVIRONMENT: {{ .Values.global.logLevel | quote }}
+  LOG_LEVEL: {{ .Values.global.logLevel | quote }}
+  MOCK_MODE: {{ .Values.global.mockMode | quote }}
+
+  # Service discovery endpoints
+  EVENT_BUS_NATS_URL: "nats://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.nats }}"
+  EVENT_BUS_HTTP_URL: "http://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.http }}"
+  KNOWLEDGE_GRAPH_URL: "http://{{ include "mcp-platform.fullname" . }}-knowledge-graph:{{ .Values.knowledgeGraph.port }}"
+  POLICY_ENGINE_URL: "http://{{ include "mcp-platform.fullname" . }}-policy-engine:{{ .Values.policyEngine.port }}"
+  AI_ENGINE_URL: "http://{{ include "mcp-platform.fullname" . }}-ai-engine:{{ .Values.aiEngine.port }}"
+  TELEMETRY_INGESTION_URL: "http://{{ include "mcp-platform.fullname" . }}-telemetry-ingestion:{{ .Values.telemetryIngestion.port }}"
+  REMEDIATION_ENGINE_URL: "http://{{ include "mcp-platform.fullname" . }}-remediation-engine:{{ .Values.remediationEngine.port }}"
+
+  # AI Engine configuration
+  LLM_PROVIDER: {{ .Values.aiEngine.llmProvider | quote }}
+  MOCK_LLM: {{ .Values.aiEngine.mockLlm | quote }}
+
+  # Remediation Engine configuration
+  DRY_RUN_MODE: {{ .Values.remediationEngine.dryRunMode | quote }}
+
+  # Knowledge Graph configuration
+  SEED_DATA: {{ .Values.knowledgeGraph.seedData | quote }}

@@ -1,0 +1,195 @@
+{{/*
+==============================================================================
+Agents - Deployments
+==============================================================================
+Autonomous agents that monitor, analyze, and remediate infrastructure issues.
+Each agent can be independently enabled/disabled via values.
+*/}}
+
+{{/* ---- Infrastructure Agent ---- */}}
+{{- if .Values.agents.infra.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-platform.fullname" . }}-infra-agent
+  labels:
+    {{- include "mcp-platform.componentLabels" (dict "component" "infra-agent" "context" .) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mcp-platform.componentSelectorLabels" (dict "component" "infra-agent" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-platform.componentLabels" (dict "component" "infra-agent" "context" .) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mcp-platform.serviceAccountName" . }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: infra-agent
+          image: {{ include "mcp-platform.image" (dict "image" .Values.agents.infra.image "global" .Values.global) }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: AGENT_TYPE
+              value: "infrastructure"
+            - name: LOG_LEVEL
+              value: {{ .Values.global.logLevel | quote }}
+            - name: MOCK_MODE
+              value: {{ .Values.global.mockMode | quote }}
+            - name: EVENT_BUS_URL
+              value: "nats://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.nats }}"
+            - name: AI_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-ai-engine:{{ .Values.aiEngine.port }}"
+            - name: POLICY_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-policy-engine:{{ .Values.policyEngine.port }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "mcp-platform.fullname" . }}-config
+          resources:
+            {{- toYaml .Values.agents.infra.resources | nindent 12 }}
+{{- end }}
+---
+{{/* ---- Cost Agent ---- */}}
+{{- if .Values.agents.cost.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-platform.fullname" . }}-cost-agent
+  labels:
+    {{- include "mcp-platform.componentLabels" (dict "component" "cost-agent" "context" .) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mcp-platform.componentSelectorLabels" (dict "component" "cost-agent" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-platform.componentLabels" (dict "component" "cost-agent" "context" .) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mcp-platform.serviceAccountName" . }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: cost-agent
+          image: {{ include "mcp-platform.image" (dict "image" .Values.agents.cost.image "global" .Values.global) }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: AGENT_TYPE
+              value: "cost"
+            - name: LOG_LEVEL
+              value: {{ .Values.global.logLevel | quote }}
+            - name: MOCK_MODE
+              value: {{ .Values.global.mockMode | quote }}
+            - name: EVENT_BUS_URL
+              value: "nats://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.nats }}"
+            - name: AI_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-ai-engine:{{ .Values.aiEngine.port }}"
+            - name: POLICY_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-policy-engine:{{ .Values.policyEngine.port }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "mcp-platform.fullname" . }}-config
+          resources:
+            {{- toYaml .Values.agents.cost.resources | nindent 12 }}
+{{- end }}
+---
+{{/* ---- Security Agent ---- */}}
+{{- if .Values.agents.security.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-platform.fullname" . }}-security-agent
+  labels:
+    {{- include "mcp-platform.componentLabels" (dict "component" "security-agent" "context" .) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mcp-platform.componentSelectorLabels" (dict "component" "security-agent" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-platform.componentLabels" (dict "component" "security-agent" "context" .) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mcp-platform.serviceAccountName" . }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: security-agent
+          image: {{ include "mcp-platform.image" (dict "image" .Values.agents.security.image "global" .Values.global) }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: AGENT_TYPE
+              value: "security"
+            - name: LOG_LEVEL
+              value: {{ .Values.global.logLevel | quote }}
+            - name: MOCK_MODE
+              value: {{ .Values.global.mockMode | quote }}
+            - name: EVENT_BUS_URL
+              value: "nats://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.nats }}"
+            - name: AI_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-ai-engine:{{ .Values.aiEngine.port }}"
+            - name: POLICY_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-policy-engine:{{ .Values.policyEngine.port }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "mcp-platform.fullname" . }}-config
+          resources:
+            {{- toYaml .Values.agents.security.resources | nindent 12 }}
+{{- end }}
+---
+{{/* ---- Deployment Agent ---- */}}
+{{- if .Values.agents.deployment.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-platform.fullname" . }}-deployment-agent
+  labels:
+    {{- include "mcp-platform.componentLabels" (dict "component" "deployment-agent" "context" .) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mcp-platform.componentSelectorLabels" (dict "component" "deployment-agent" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-platform.componentLabels" (dict "component" "deployment-agent" "context" .) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mcp-platform.serviceAccountName" . }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: deployment-agent
+          image: {{ include "mcp-platform.image" (dict "image" .Values.agents.deployment.image "global" .Values.global) }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: AGENT_TYPE
+              value: "deployment"
+            - name: LOG_LEVEL
+              value: {{ .Values.global.logLevel | quote }}
+            - name: MOCK_MODE
+              value: {{ .Values.global.mockMode | quote }}
+            - name: EVENT_BUS_URL
+              value: "nats://{{ include "mcp-platform.fullname" . }}-event-bus:{{ .Values.eventBus.ports.nats }}"
+            - name: AI_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-ai-engine:{{ .Values.aiEngine.port }}"
+            - name: POLICY_ENGINE_URL
+              value: "http://{{ include "mcp-platform.fullname" . }}-policy-engine:{{ .Values.policyEngine.port }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "mcp-platform.fullname" . }}-config
+          resources:
+            {{- toYaml .Values.agents.deployment.resources | nindent 12 }}
+{{- end }}

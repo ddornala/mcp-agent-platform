@@ -1,0 +1,184 @@
+# ==============================================================================
+# MCP Agent Platform - Helm Chart Default Values
+# ==============================================================================
+# Override these values per environment via values-<env>.yaml or --set flags.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Global settings
+# ------------------------------------------------------------------------------
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  mockMode: true
+  logLevel: info
+
+# ------------------------------------------------------------------------------
+# Event Bus (NATS-based)
+# ------------------------------------------------------------------------------
+eventBus:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/event-bus
+    tag: latest
+  ports:
+    nats: 4222
+    http: 8080
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# ------------------------------------------------------------------------------
+# Knowledge Graph service
+# ------------------------------------------------------------------------------
+knowledgeGraph:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/knowledge-graph
+    tag: latest
+  port: 8084
+  seedData: true
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ------------------------------------------------------------------------------
+# Policy Engine
+# ------------------------------------------------------------------------------
+policyEngine:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/policy-engine
+    tag: latest
+  port: 8091
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# ------------------------------------------------------------------------------
+# AI Engine
+# ------------------------------------------------------------------------------
+aiEngine:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/ai-engine
+    tag: latest
+  port: 8090
+  llmProvider: anthropic
+  mockLlm: true
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+
+# ------------------------------------------------------------------------------
+# Telemetry Ingestion
+# ------------------------------------------------------------------------------
+telemetryIngestion:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/telemetry-ingestion
+    tag: latest
+  port: 8092
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# ------------------------------------------------------------------------------
+# Remediation Engine
+# ------------------------------------------------------------------------------
+remediationEngine:
+  replicaCount: 1
+  image:
+    repository: mcp-platform/remediation-engine
+    tag: latest
+  port: 8093
+  dryRunMode: true
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# ------------------------------------------------------------------------------
+# Agents
+# ------------------------------------------------------------------------------
+agents:
+  infra:
+    enabled: true
+    image:
+      repository: mcp-platform/infra-agent
+      tag: latest
+    resources:
+      limits:
+        cpu: 250m
+        memory: 256Mi
+      requests:
+        cpu: 50m
+        memory: 128Mi
+  cost:
+    enabled: true
+    image:
+      repository: mcp-platform/cost-agent
+      tag: latest
+    resources:
+      limits:
+        cpu: 250m
+        memory: 256Mi
+      requests:
+        cpu: 50m
+        memory: 128Mi
+  security:
+    enabled: true
+    image:
+      repository: mcp-platform/security-agent
+      tag: latest
+    resources:
+      limits:
+        cpu: 250m
+        memory: 256Mi
+      requests:
+        cpu: 50m
+        memory: 128Mi
+  deployment:
+    enabled: true
+    image:
+      repository: mcp-platform/deployment-agent
+      tag: latest
+    resources:
+      limits:
+        cpu: 250m
+        memory: 256Mi
+      requests:
+        cpu: 50m
+        memory: 128Mi
+
+# ------------------------------------------------------------------------------
+# External dependencies (disabled by default - use built-in event bus)
+# ------------------------------------------------------------------------------
+nats:
+  enabled: false
+
+redpanda:
+  enabled: false

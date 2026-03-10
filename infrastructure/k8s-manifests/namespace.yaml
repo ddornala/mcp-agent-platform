@@ -1,0 +1,21 @@
+# ==============================================================================
+# MCP Agent Platform - Namespace
+# ==============================================================================
+# Dedicated namespace for all MCP platform resources. Labels enable
+# network policy targeting and monitoring/service-mesh integration.
+# ==============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp-platform
+  labels:
+    app.kubernetes.io/name: mcp-platform
+    app.kubernetes.io/part-of: mcp-agent-platform
+    app.kubernetes.io/managed-by: kubectl
+    # Enable Istio sidecar injection (if Istio is installed)
+    istio-injection: enabled
+    # Pod security standards (enforce baseline)
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

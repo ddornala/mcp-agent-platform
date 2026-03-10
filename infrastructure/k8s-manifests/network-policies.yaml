@@ -1,0 +1,115 @@
+# ==============================================================================
+# MCP Agent Platform - Network Policies
+# ==============================================================================
+# Defense-in-depth network segmentation:
+#   1. Default deny all ingress traffic
+#   2. Allow traffic between MCP platform services
+#   3. Allow ingress from monitoring namespace (Prometheus scraping)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Default Deny - Block all ingress traffic by default
+# ------------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/part-of: mcp-agent-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# ------------------------------------------------------------------------------
+# Allow Inter-Service Communication
+# ------------------------------------------------------------------------------
+# Permits all pods within the mcp-platform namespace to communicate with
+# each other. This is necessary for service-to-service calls (e.g., agents
+# calling the AI engine, event bus fan-out, etc.).
+# ------------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/part-of: mcp-agent-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp-platform
+---
+# ------------------------------------------------------------------------------
+# Allow Monitoring Ingress
+# ------------------------------------------------------------------------------
+# Permits Prometheus (or other monitoring tools) running in the monitoring
+# namespace to scrape metrics endpoints from MCP platform pods.
+# ------------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-ingress
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/part-of: mcp-agent-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        # Prometheus metrics port
+        - protocol: TCP
+          port: 9090
+        # Application HTTP ports (health checks, metrics)
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8084
+        - protocol: TCP
+          port: 8090
+        - protocol: TCP
+          port: 8091
+        - protocol: TCP
+          port: 8092
+        - protocol: TCP
+          port: 8093
+---
+# ------------------------------------------------------------------------------
+# Allow DNS Egress
+# ------------------------------------------------------------------------------
+# Ensures all pods can resolve DNS names via kube-dns / CoreDNS.
+# Without this, service discovery would break under a deny-all egress policy.
+# ------------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: mcp-platform
+  labels:
+    app.kubernetes.io/part-of: mcp-agent-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

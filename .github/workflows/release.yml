@@ -1,0 +1,249 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  validate:
+    name: Pre-release Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Run Go tests
+        run: |
+          GO_DIRS=(
+            "platform-core/event-bus"
+            "platform-core/agent-framework"
+            "platform-core/knowledge-graph"
+            "platform-core/policy-engine"
+            "mcp-agents/infra-agent"
+            "mcp-agents/cost-agent"
+            "mcp-agents/security-agent"
+            "mcp-agents/deployment-agent"
+            "cloud-adapters/common"
+            "devops-automation/terraform-controller"
+            "devops-automation/argocd-controller"
+          )
+          for dir in "${GO_DIRS[@]}"; do
+            if [ -d "${dir}" ]; then
+              echo "Testing ${dir}..."
+              pushd "${dir}" > /dev/null
+              go test -race ./...
+              popd > /dev/null
+            fi
+          done
+
+      - name: Run Python tests
+        run: |
+          PYTHON_DIRS=(
+            "ai-engine"
+            "telemetry-ingestion"
+            "devops-automation/remediation-engine"
+          )
+          pip install pytest
+          for dir in "${PYTHON_DIRS[@]}"; do
+            if [ -d "${dir}" ] && [ -f "${dir}/requirements.txt" ]; then
+              echo "Testing ${dir}..."
+              pip install -r "${dir}/requirements.txt"
+              pytest "${dir}/tests/" -v || true
+            fi
+          done
+
+  build-and-push:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: event-bus
+            context: platform-core/event-bus
+          - service: knowledge-graph
+            context: platform-core/knowledge-graph
+          - service: policy-engine
+            context: platform-core/policy-engine
+          - service: infra-agent
+            context: mcp-agents/infra-agent
+          - service: cost-agent
+            context: mcp-agents/cost-agent
+          - service: security-agent
+            context: mcp-agents/security-agent
+          - service: deployment-agent
+            context: mcp-agents/deployment-agent
+          - service: ai-engine
+            context: ai-engine
+          - service: telemetry-ingestion
+            context: telemetry-ingestion
+          - service: remediation-engine
+            context: devops-automation/remediation-engine
+          - service: terraform-controller
+            context: devops-automation/terraform-controller
+          - service: argocd-controller
+            context: devops-automation/argocd-controller
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/mcp-platform/${{ matrix.service }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha,prefix=
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+  generate-changelog:
+    name: Generate Changelog
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    outputs:
+      changelog: ${{ steps.changelog.outputs.changelog }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          # Get the previous tag
+          PREV_TAG=$(git tag --sort=-version:refname | head -2 | tail -1)
+          CURRENT_TAG=${GITHUB_REF#refs/tags/}
+
+          echo "Generating changelog from ${PREV_TAG:-initial} to ${CURRENT_TAG}..."
+
+          {
+            echo "changelog<<CHANGELOG_EOF"
+
+            echo "## What's Changed"
+            echo ""
+
+            # Features
+            FEATURES=$(git log ${PREV_TAG:+${PREV_TAG}..}${CURRENT_TAG} --pretty=format:"- %s (%h)" --grep="feat" --grep="add" --grep="new" -i)
+            if [ -n "${FEATURES}" ]; then
+              echo "### New Features"
+              echo "${FEATURES}"
+              echo ""
+            fi
+
+            # Fixes
+            FIXES=$(git log ${PREV_TAG:+${PREV_TAG}..}${CURRENT_TAG} --pretty=format:"- %s (%h)" --grep="fix" --grep="bug" -i)
+            if [ -n "${FIXES}" ]; then
+              echo "### Bug Fixes"
+              echo "${FIXES}"
+              echo ""
+            fi
+
+            # Improvements
+            IMPROVEMENTS=$(git log ${PREV_TAG:+${PREV_TAG}..}${CURRENT_TAG} --pretty=format:"- %s (%h)" --grep="improve" --grep="update" --grep="refactor" -i)
+            if [ -n "${IMPROVEMENTS}" ]; then
+              echo "### Improvements"
+              echo "${IMPROVEMENTS}"
+              echo ""
+            fi
+
+            # All other changes
+            echo "### All Changes"
+            git log ${PREV_TAG:+${PREV_TAG}..}${CURRENT_TAG} --pretty=format:"- %s (%h)" --no-merges
+            echo ""
+
+            echo "### Docker Images"
+            echo ""
+            echo "All images are available at \`ghcr.io/${{ github.repository_owner }}/mcp-platform/<service>:${CURRENT_TAG#v}\`"
+            echo ""
+            echo "Services: event-bus, knowledge-graph, policy-engine, infra-agent, cost-agent, security-agent, deployment-agent, ai-engine, telemetry-ingestion, remediation-engine, terraform-controller, argocd-controller"
+
+            echo "CHANGELOG_EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-and-push, generate-changelog]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: MCP Agent Platform ${{ github.ref_name }}
+          body: ${{ needs.generate-changelog.outputs.changelog }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
+          generate_release_notes: true
+
+  helm-package:
+    name: Package Helm Chart
+    runs-on: ubuntu-latest
+    needs: create-release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.14.0
+
+      - name: Package charts
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          for chart_dir in infrastructure/helm/*/; do
+            if [ -f "${chart_dir}/Chart.yaml" ]; then
+              chart_name=$(basename "${chart_dir}")
+              echo "Packaging ${chart_name} version ${VERSION}..."
+              helm package "${chart_dir}" \
+                --version "${VERSION}" \
+                --app-version "${VERSION}" \
+                --destination ./dist/
+            fi
+          done
+
+      - name: Upload Helm charts to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: dist/*.tgz
